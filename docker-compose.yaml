@@ -1,0 +1,142 @@
+version: '3.8'
+
+services:
+
+  # -------------------------
+  # DATABASE
+  # -------------------------
+  mongo-db:
+    image: mongo:4.4
+    container_name: mongo-db
+    restart: always
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./mongo-data:/data/db
+
+  # -------------------------
+  # CONTEXT BROKER
+  # -------------------------
+  orion:
+    image: fiware/orion:3.10.0
+    container_name: fiware-orion
+    depends_on:
+      - mongo-db
+    ports:
+      - "1026:1026"
+    command: -dbhost mongo-db -logLevel INFO
+    restart: always
+
+  # -------------------------
+  # MQTT BROKER
+  # -------------------------
+  mosquitto:
+    image: eclipse-mosquitto
+    container_name: mosquitto
+    ports:
+      - "1883:1883"
+    restart: always
+
+  # -------------------------
+  # IoT AGENT MQTT
+  # -------------------------
+  iot-agent:
+    image: fiware/iotagent-mqtt
+    container_name: iot-agent
+    depends_on:
+      - mongo-db
+      - orion
+      - mosquitto
+    ports:
+      - "4041:4041"
+      - "7896:7896"
+    environment:
+      - IOTA_CB_HOST=orion
+      - IOTA_CB_PORT=1026
+      - IOTA_MONGO_HOST=mongo-db
+      - IOTA_MONGO_PORT=27017
+      - IOTA_MQTT_HOST=mosquitto
+      - IOTA_MQTT_PORT=1883
+      - IOTA_PROVIDER_URL=http://iot-agent:4041
+    restart: always
+
+  # -------------------------
+  # MONITORING SERVICE
+  # -------------------------
+  monitoring-service:
+    build: ./monitoring-service
+    container_name: monitoring-service
+    depends_on:
+      - orion
+    ports:
+      - "8000:8000"
+    restart: always
+
+  # -------------------------
+  # PROMETHEUS
+  # -------------------------
+  prometheus:
+    image: prom/prometheus
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./alerts.yml:/etc/prometheus/alerts.yml
+    depends_on:
+      - monitoring-service
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # -------------------------
+  # GRAFANA
+  # -------------------------
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    restart: always
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    volumes:
+      - ./grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+  # -------------------------
+  # NODE-RED
+  # -------------------------
+  node-red:
+    image: nodered/node-red:latest
+    container_name: node-red
+    ports:
+      - "1880:1880"
+    networks:
+      - default
+  # -------------------------
+  # BLOCKCHAIN (Lightweight Ethereum for Research)
+  # -------------------------
+  blockchain:
+    image: trufflesuite/ganache
+    container_name: blockchain
+    ports:
+      - "8545:8545"
+    command: --accounts 10 --deterministic
+    restart: always
+
+  # -------------------------
+  # BLOCKCHAIN ADAPTER (HASH SERVICE)
+  # -------------------------
+  blockchain-adapter:
+    build: ./blockchain-adapter
+    container_name: blockchain-adapter
+    depends_on:
+      - orion
+      - blockchain
+    environment:
+      - ORION_URL=http://orion:1026/v2/entities
+      - BLOCKCHAIN_RPC=http://blockchain:8545
+    ports:
+      - "5050:5000"
+    restart: always

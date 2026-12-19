@@ -1,0 +1,27 @@
+groups:
+- name: digital_twin_alerts
+  rules:
+
+  - alert: HighSpeed
+    expr: ev_speed_kmh > 180
+    for: 10s
+    labels:
+      severity: warning
+    annotations:
+      description: "EV speed too high"
+
+  - alert: BatteryInvalid
+    expr: ev_battery_level > 100
+    for: 10s
+
+  - alert: TamperingDetected
+    expr: tampering_detected_total > 0
+    for: 5s
+
+  - alert: ReplayAttack
+    expr: replay_attacks_total > 0
+    for: 5s
+
+  - alert: BlockchainLatencyHigh
+    expr: blockchain_tx_latency_seconds_sum / blockchain_tx_latency_seconds_count > 0.5
+    for: 20s
